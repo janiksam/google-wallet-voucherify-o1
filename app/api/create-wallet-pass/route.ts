@@ -3,8 +3,15 @@ import jwt from 'jsonwebtoken'
 
 const envClientEmail = process.env.GOOGLE_APPLICATION_CLIENT_EMAIL
 const envPrivateKeyRaw = process.env.GOOGLE_APPLICATION_PRIVATE_KEY
+
 const envPrivateKey = envPrivateKeyRaw 
-  ? envPrivateKeyRaw.replace(/\\n/g, '\n').trim()
+  ? envPrivateKeyRaw
+      .replace(/\\n/g, '\n')  // Replace literal \n with actual newlines
+      .replace(/\\r/g, '')     // Remove any \r
+      .split('\n')             // Split into lines
+      .map(line => line.trim()) // Trim each line
+      .join('\n')              // Rejoin with real newlines
+      .trim()
   : undefined
 
 const issuerId = process.env.ISSUER_ID
@@ -179,26 +186,37 @@ export async function POST(req: NextRequest) {
     }
 
     console.log('[v0] Signing JWT token...')
-    if (!envPrivateKey.includes('BEGIN PRIVATE KEY') && !envPrivateKey.includes('BEGIN RSA PRIVATE KEY')) {
-      console.error('[v0] Private key format appears invalid - missing BEGIN header')
+    console.log('[v0] Private key validation:', {
+      length: envPrivateKey.length,
+      hasBeginMarker: envPrivateKey.includes('-----BEGIN'),
+      hasEndMarker: envPrivateKey.includes('-----END'),
+      startsWithDashes: envPrivateKey.startsWith('-----'),
+      endsWithDashes: envPrivateKey.endsWith('-----'),
+      lineCount: envPrivateKey.split('\n').length,
+      firstLine: envPrivateKey.split('\n')[0],
+      lastLine: envPrivateKey.split('\n').slice(-1)[0]
+    })
+    
+    if (!envPrivateKey.includes('-----BEGIN') || !envPrivateKey.includes('-----END')) {
+      console.error('[v0] Private key format appears invalid - missing BEGIN/END markers')
       return NextResponse.json({ 
         error: 'Invalid private key format',
-        details: 'Private key must start with -----BEGIN PRIVATE KEY----- or -----BEGIN RSA PRIVATE KEY-----'
+        details: 'Private key must contain -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- markers',
+        hint: 'Ensure the environment variable contains the complete key including header and footer'
       }, { status: 500 })
     }
     
     let token: string
     try {
-      console.log('[v0] Private key first 50 chars:', envPrivateKey.substring(0, 50))
-      console.log('[v0] Private key last 50 chars:', envPrivateKey.substring(envPrivateKey.length - 50))
       token = jwt.sign(claims, envPrivateKey, { algorithm: 'RS256' })
       console.log('[v0] JWT token signed successfully')
     } catch (jwtError: any) {
       console.error('[v0] JWT signing error:', jwtError.message)
+      console.error('[v0] JWT error stack:', jwtError.stack)
       return NextResponse.json({ 
         error: 'Failed to sign JWT token',
         details: jwtError.message,
-        hint: 'Check that GOOGLE_APPLICATION_PRIVATE_KEY contains the full private key including BEGIN/END markers'
+        hint: 'The private key format is invalid. In Vercel, make sure to paste the entire private key including BEGIN/END lines. Newlines will be automatically handled.'
       }, { status: 500 })
     }
 
