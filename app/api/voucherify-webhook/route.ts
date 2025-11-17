@@ -42,25 +42,57 @@ async function getAccessToken() {
 
 function verifyVoucherifySignature(req: NextRequest, rawBody: string) {
   const secret = process.env.VOUCHERIFY_WEBHOOK_SECRET
+  
+  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE === 'true'
+  if (skipSignature) {
+    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE=true)')
+    return true
+  }
+  
   if (!secret) {
     console.log('[v0] VOUCHERIFY_WEBHOOK_SECRET not set — skipping signature verification')
     return true
   }
   
-  const sigHeader = (req.headers.get('x-voucherify-signature') || req.headers.get('x-voucherify-signature-sha256') || '').toString()
-  console.log('[v0] Webhook signature header:', sigHeader ? 'present' : 'missing')
+  const sigHeader = (
+    req.headers.get('x-voucherify-signature') || 
+    req.headers.get('x-voucherify-signature-sha256') ||
+    req.headers.get('x-webhook-signature') ||
+    ''
+  ).toString()
   
-  if (!sigHeader) return false
+  console.log('[v0] All webhook headers:', Object.fromEntries(req.headers.entries()))
+  console.log('[v0] Webhook signature header:', sigHeader ? `present (${sigHeader.substring(0, 20)}...)` : 'missing')
+  
+  if (!sigHeader) {
+    console.warn('[v0] No signature header found')
+    return false
+  }
   
   const hmac = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
   console.log('[v0] Computed HMAC:', hmac.substring(0, 20) + '...')
+  console.log('[v0] Received signature:', sigHeader.substring(0, 20) + '...')
+  console.log('[v0] Lengths - computed:', hmac.length, 'received:', sigHeader.length)
   
-  try {
-    return crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(sigHeader))
-  } catch (e) {
-    console.error('[v0] Signature comparison failed:', e)
-    return false
+  if (hmac === sigHeader) {
+    console.log('[v0] Signature verified (string match)')
+    return true
   }
+  
+  // Try timing-safe comparison only if lengths match
+  if (hmac.length === sigHeader.length) {
+    try {
+      const isValid = crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(sigHeader))
+      console.log('[v0] Signature verified (timing-safe):', isValid)
+      return isValid
+    } catch (e) {
+      console.error('[v0] Signature comparison failed:', e)
+      return false
+    }
+  }
+  
+  console.warn('[v0] Signature mismatch')
+  return false
 }
 
 function makeObjectIdFromEmail(email: string) {
