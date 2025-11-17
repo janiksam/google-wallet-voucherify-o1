@@ -3,7 +3,9 @@ import jwt from 'jsonwebtoken'
 
 const envClientEmail = process.env.GOOGLE_APPLICATION_CLIENT_EMAIL
 const envPrivateKeyRaw = process.env.GOOGLE_APPLICATION_PRIVATE_KEY
-const envPrivateKey = envPrivateKeyRaw ? envPrivateKeyRaw.replace(/\\n/g, '\n') : undefined
+const envPrivateKey = envPrivateKeyRaw 
+  ? envPrivateKeyRaw.replace(/\\n/g, '\n').trim()
+  : undefined
 
 const issuerId = process.env.ISSUER_ID
 const loyaltyClassId = process.env.GOOGLE_WALLET_LOYALTY_CARD_CLASS_ID
@@ -13,6 +15,8 @@ console.log('[v0] Environment check:', {
   hasClientEmail: !!envClientEmail,
   hasPrivateKey: !!envPrivateKey,
   privateKeyLength: envPrivateKeyRaw?.length,
+  privateKeyStartsCorrectly: envPrivateKey?.startsWith('-----BEGIN'),
+  privateKeyEndsCorrectly: envPrivateKey?.endsWith('-----'),
   hasIssuerId: !!issuerId,
   hasLoyaltyClassId: !!loyaltyClassId,
   hasVoucherifyUrl: !!process.env.VOUCHERIFY_API_URL,
@@ -175,15 +179,26 @@ export async function POST(req: NextRequest) {
     }
 
     console.log('[v0] Signing JWT token...')
+    if (!envPrivateKey.includes('BEGIN PRIVATE KEY') && !envPrivateKey.includes('BEGIN RSA PRIVATE KEY')) {
+      console.error('[v0] Private key format appears invalid - missing BEGIN header')
+      return NextResponse.json({ 
+        error: 'Invalid private key format',
+        details: 'Private key must start with -----BEGIN PRIVATE KEY----- or -----BEGIN RSA PRIVATE KEY-----'
+      }, { status: 500 })
+    }
+    
     let token: string
     try {
-      token = jwt.sign(claims, envPrivateKey!, { algorithm: 'RS256' })
+      console.log('[v0] Private key first 50 chars:', envPrivateKey.substring(0, 50))
+      console.log('[v0] Private key last 50 chars:', envPrivateKey.substring(envPrivateKey.length - 50))
+      token = jwt.sign(claims, envPrivateKey, { algorithm: 'RS256' })
       console.log('[v0] JWT token signed successfully')
     } catch (jwtError: any) {
       console.error('[v0] JWT signing error:', jwtError.message)
       return NextResponse.json({ 
         error: 'Failed to sign JWT token',
-        details: jwtError.message
+        details: jwtError.message,
+        hint: 'Check that GOOGLE_APPLICATION_PRIVATE_KEY contains the full private key including BEGIN/END markers'
       }, { status: 500 })
     }
 
