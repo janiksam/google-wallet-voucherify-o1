@@ -45,6 +45,8 @@ export function QRCodeModal({ onClose, email = 'demo@example.com', customerData 
     setError(null)
 
     try {
+      console.log('[v0] Requesting wallet pass for email:', email)
+      
       const response = await fetch('/api/create-wallet-pass', {
         method: 'POST',
         headers: {
@@ -53,11 +55,16 @@ export function QRCodeModal({ onClose, email = 'demo@example.com', customerData 
         body: JSON.stringify({ email }),
       })
 
+      console.log('[v0] Response status:', response.status)
+
       if (!response.ok) {
-        throw new Error('Failed to create wallet pass')
+        const errorData = await response.json()
+        console.error('[v0] API error response:', errorData)
+        throw new Error(errorData.details || errorData.error || 'Failed to create wallet pass')
       }
 
       const data = await response.json()
+      console.log('[v0] Success response:', data)
       
       if (data.demoMode) {
         setIsDemoMode(true)
@@ -67,7 +74,7 @@ export function QRCodeModal({ onClose, email = 'demo@example.com', customerData 
         setWalletUrl(data.saveUrl)
       }
     } catch (err: any) {
-      console.error('Error adding to wallet:', err)
+      console.error('[v0] Error adding to wallet:', err)
       setError(err.message || 'Failed to add to wallet')
     } finally {
       setLoading(false)

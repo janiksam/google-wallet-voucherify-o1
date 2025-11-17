@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import jwt from 'jsonwebtoken'
 
-// Load credentials from environment variables
 const envClientEmail = process.env.GOOGLE_APPLICATION_CLIENT_EMAIL
 const envPrivateKeyRaw = process.env.GOOGLE_APPLICATION_PRIVATE_KEY
 const envPrivateKey = envPrivateKeyRaw ? envPrivateKeyRaw.replace(/\\n/g, '\n') : undefined
@@ -10,9 +9,17 @@ const issuerId = process.env.ISSUER_ID
 const loyaltyClassId = process.env.GOOGLE_WALLET_LOYALTY_CARD_CLASS_ID
 const classId = `${issuerId}.${loyaltyClassId}`
 
-if (!envClientEmail || !envPrivateKey) {
-  console.error('Google service account credentials not found')
-}
+console.log('[v0] Environment check:', {
+  hasClientEmail: !!envClientEmail,
+  hasPrivateKey: !!envPrivateKey,
+  privateKeyLength: envPrivateKeyRaw?.length,
+  hasIssuerId: !!issuerId,
+  hasLoyaltyClassId: !!loyaltyClassId,
+  hasVoucherifyUrl: !!process.env.VOUCHERIFY_API_URL,
+  hasVoucherifyAppId: !!process.env.VOUCHERIFY_APPLICATION_ID,
+  hasVoucherifySecret: !!process.env.VOUCHERIFY_SECRET_KEY,
+  hasLoyaltyProgramId: !!process.env.LOYALTY_PROGRAM_ID
+})
 
 async function fetchVoucherifyData(customerId: string) {
   const base = process.env.VOUCHERIFY_API_URL || 'https://api.voucherify.io'
@@ -30,12 +37,30 @@ async function fetchVoucherifyData(customerId: string) {
     : null
 
   try {
+    console.log('[v0] Fetching Voucherify data for customer:', customerId)
     const requests = [fetch(`${base}${customerPath}`, { headers })]
     if (membersPath) requests.push(fetch(`${base}${membersPath}`, { headers }))
 
     const [customerResp, membersResp] = await Promise.all(requests)
+    
+    console.log('[v0] Voucherify customer response status:', customerResp.status)
+    if (membersResp) console.log('[v0] Voucherify members response status:', membersResp.status)
+    
+    if (!customerResp.ok) {
+      const errorText = await customerResp.text()
+      console.error('[v0] Voucherify customer API error:', errorText)
+      throw new Error(`Voucherify customer API returned ${customerResp.status}`)
+    }
+
     const d = await customerResp.json()
     const m = membersResp ? await membersResp.json() : {}
+
+    console.log('[v0] Voucherify data retrieved:', {
+      hasCustomerData: !!d,
+      customerName: d.name,
+      hasMembersData: !!m,
+      vouchersCount: Array.isArray(m.vouchers) ? m.vouchers.length : 0
+    })
 
     const name = d.name ?? customerId ?? ''
     const points = (process.env.LOYALTY_PROGRAM_NAME && d.loyalty?.campaigns?.[process.env.LOYALTY_PROGRAM_NAME]?.points) ?? 0
@@ -43,8 +68,8 @@ async function fetchVoucherifyData(customerId: string) {
 
     return { name: String(name), points: String(points), loyaltyCode }
   } catch (err: any) {
-    console.error(`Voucherify request failed for customer ${customerId}:`, err?.message)
-    return { name: customerId, points: '0', loyaltyCode: '' }
+    console.error(`[v0] Voucherify request failed for customer ${customerId}:`, err?.message)
+    throw err // Re-throw to propagate error to main handler
   }
 }
 
@@ -53,13 +78,14 @@ export async function POST(req: NextRequest) {
     const body = await req.json()
     const { email } = body
 
+    console.log('[v0] Received wallet pass request for email:', email)
+
     if (!email) {
       return NextResponse.json({ error: 'Email is required' }, { status: 400 })
     }
 
     if (!envClientEmail || !envPrivateKey || !issuerId || !loyaltyClassId) {
       console.log('[v0] Google Wallet credentials not fully configured - showing demo mode')
-      // Return demo/preview mode response
       return NextResponse.json({ 
         saveUrl: 'https://pay.google.com/gp/v/save/demo',
         voucherData: {
@@ -73,12 +99,24 @@ export async function POST(req: NextRequest) {
     }
 
     // Fetch Voucherify data
+    console.log('[v0] Fetching Voucherify data...')
     const voucherData = await fetchVoucherifyData(email)
+    console.log('[v0] Voucherify data fetched:', voucherData)
+
+    if (!voucherData.loyaltyCode) {
+      console.error('[v0] No loyalty code found for customer')
+      return NextResponse.json({ 
+        error: 'No loyalty card found for this customer',
+        details: 'Customer does not have a loyalty card in the system'
+      }, { status: 404 })
+    }
 
     // Create object ID
     const objectSuffix = email.replace(/[^\w.-]/g, '_')
     const objectPostFix = process.env.GOOGLE_WALLET_LOYALTY_CARD_OBJECT_POSTFIX
     const objectId = `${issuerId}.${objectSuffix}.${objectPostFix}`
+
+    console.log('[v0] Creating Google Wallet object with ID:', objectId)
 
     const genericObject = {
       'id': objectId,
@@ -136,18 +174,33 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const token = jwt.sign(claims, envPrivateKey!, { algorithm: 'RS256' })
+    console.log('[v0] Signing JWT token...')
+    let token: string
+    try {
+      token = jwt.sign(claims, envPrivateKey!, { algorithm: 'RS256' })
+      console.log('[v0] JWT token signed successfully')
+    } catch (jwtError: any) {
+      console.error('[v0] JWT signing error:', jwtError.message)
+      return NextResponse.json({ 
+        error: 'Failed to sign JWT token',
+        details: jwtError.message
+      }, { status: 500 })
+    }
+
     const saveUrl = `https://pay.google.com/gp/v/save/${token}`
+    console.log('[v0] Wallet pass created successfully')
 
     return NextResponse.json({ 
       saveUrl,
       voucherData 
     })
   } catch (error: any) {
-    console.error('Error creating wallet pass:', error)
+    console.error('[v0] Error creating wallet pass:', error)
+    console.error('[v0] Error stack:', error.stack)
     return NextResponse.json({ 
       error: 'Failed to create wallet pass',
-      details: error.message 
+      details: error.message,
+      stack: process.env.NODE_ENV === 'development' ? error.stack : undefined
     }, { status: 500 })
   }
 }
