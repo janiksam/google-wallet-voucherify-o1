@@ -1,17 +1,44 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import QRCode from 'qrcode'
+
+interface CustomerData {
+  name: string
+  points: string
+  loyaltyCode: string
+  email: string
+}
 
 interface QRCodeModalProps {
   onClose: () => void
   email?: string
+  customerData?: CustomerData
 }
 
-export function QRCodeModal({ onClose, email = 'demo@example.com' }: QRCodeModalProps) {
+export function QRCodeModal({ onClose, email = 'demo@example.com', customerData }: QRCodeModalProps) {
   const [loading, setLoading] = useState(false)
   const [walletUrl, setWalletUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isDemoMode, setIsDemoMode] = useState(false)
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('')
+
+  useEffect(() => {
+    if (customerData?.loyaltyCode) {
+      QRCode.toDataURL(customerData.loyaltyCode, {
+        width: 200,
+        margin: 2,
+        color: {
+          dark: '#000000',
+          light: '#FFFFFF'
+        }
+      }).then(url => {
+        setQrCodeDataUrl(url)
+      }).catch(err => {
+        console.error('Error generating QR code:', err)
+      })
+    }
+  }, [customerData?.loyaltyCode])
 
   const handleAddToWallet = async () => {
     setLoading(true)
@@ -47,6 +74,12 @@ export function QRCodeModal({ onClose, email = 'demo@example.com' }: QRCodeModal
     }
   }
 
+  const formatLoyaltyCode = (code: string) => {
+    if (!code) return 'U16 81 89' // Fallback
+    // Split into groups for better readability
+    return code.replace(/(.{2})/g, '$1 ').trim().toUpperCase()
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50">
       <div className="w-full max-w-[390px] animate-in slide-in-from-bottom rounded-t-3xl bg-gradient-to-br from-yellow-400 to-yellow-500 p-6 pb-8">
@@ -61,7 +94,9 @@ export function QRCodeModal({ onClose, email = 'demo@example.com' }: QRCodeModal
           </div>
 
           <div className="rounded-2xl bg-yellow-400/50 p-6">
-            <div className="mb-4 text-center text-6xl font-bold tracking-wider text-gray-900">U16 81 89</div>
+            <div className="mb-4 text-center text-5xl font-bold tracking-wider text-gray-900">
+              {customerData?.loyaltyCode ? formatLoyaltyCode(customerData.loyaltyCode) : 'Loading...'}
+            </div>
             <div className="h-px bg-gray-800/20" />
           </div>
 
@@ -73,60 +108,13 @@ export function QRCodeModal({ onClose, email = 'demo@example.com' }: QRCodeModal
             
             <div className="flex justify-center">
               <div className="rounded-2xl bg-white p-6">
-                <svg className="h-40 w-40" viewBox="0 0 200 200">
-                  <rect x="10" y="10" width="50" height="50" fill="black" />
-                  <rect x="20" y="20" width="30" height="30" fill="white" />
-                  <rect x="140" y="10" width="50" height="50" fill="black" />
-                  <rect x="150" y="20" width="30" height="30" fill="white" />
-                  <rect x="10" y="140" width="50" height="50" fill="black" />
-                  <rect x="20" y="150" width="30" height="30" fill="white" />
-                  
-                  <rect x="70" y="70" width="10" height="10" fill="black" />
-                  <rect x="85" y="70" width="10" height="10" fill="black" />
-                  <rect x="100" y="70" width="10" height="10" fill="black" />
-                  <rect x="115" y="70" width="10" height="10" fill="black" />
-                  <rect x="130" y="70" width="10" height="10" fill="black" />
-                  
-                  <rect x="70" y="85" width="10" height="10" fill="black" />
-                  <rect x="100" y="85" width="10" height="10" fill="black" />
-                  <rect x="130" y="85" width="10" height="10" fill="black" />
-                  
-                  <rect x="70" y="100" width="10" height="10" fill="black" />
-                  <rect x="85" y="100" width="10" height="10" fill="black" />
-                  <rect x="115" y="100" width="10" height="10" fill="black" />
-                  <rect x="130" y="100" width="10" height="10" fill="black" />
-                  
-                  <rect x="70" y="115" width="10" height="10" fill="black" />
-                  <rect x="100" y="115" width="10" height="10" fill="black" />
-                  <rect x="130" y="115" width="10" height="10" fill="black" />
-                  
-                  <rect x="70" y="130" width="10" height="10" fill="black" />
-                  <rect x="85" y="130" width="10" height="10" fill="black" />
-                  <rect x="100" y="130" width="10" height="10" fill="black" />
-                  <rect x="115" y="130" width="10" height="10" fill="black" />
-                  <rect x="130" y="130" width="10" height="10" fill="black" />
-                  
-                  <rect x="75" y="15" width="5" height="5" fill="black" />
-                  <rect x="85" y="15" width="5" height="5" fill="black" />
-                  <rect x="95" y="20" width="5" height="5" fill="black" />
-                  <rect x="105" y="15" width="5" height="5" fill="black" />
-                  <rect x="120" y="25" width="5" height="5" fill="black" />
-                  
-                  <rect x="15" y="75" width="5" height="5" fill="black" />
-                  <rect x="25" y="85" width="5" height="5" fill="black" />
-                  <rect x="35" y="95" width="5" height="5" fill="black" />
-                  <rect x="45" y="105" width="5" height="5" fill="black" />
-                  
-                  <rect x="155" y="75" width="5" height="5" fill="black" />
-                  <rect x="165" y="85" width="5" height="5" fill="black" />
-                  <rect x="175" y="95" width="5" height="5" fill="black" />
-                  <rect x="185" y="105" width="5" height="5" fill="black" />
-                  
-                  <rect x="75" y="155" width="5" height="5" fill="black" />
-                  <rect x="85" y="165" width="5" height="5" fill="black" />
-                  <rect x="95" y="175" width="5" height="5" fill="black" />
-                  <rect x="105" y="185" width="5" height="5" fill="black" />
-                </svg>
+                {qrCodeDataUrl ? (
+                  <img src={qrCodeDataUrl || "/placeholder.svg"} alt="QR Code" className="h-40 w-40" />
+                ) : (
+                  <div className="h-40 w-40 flex items-center justify-center">
+                    <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-300 border-t-gray-900" />
+                  </div>
+                )}
               </div>
             </div>
           </div>

@@ -1,14 +1,44 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { QRCodeModal } from '@/components/qr-code-modal'
-
-const MOCK_QR_CODE = 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Screenshot%202025-11-12%20at%2021.25.20-dj18xXaaWKIPXkmMaUJKJTB02b2hUL.png'
 
 export function RewardsScreen() {
   const [showQRModal, setShowQRModal] = useState(false)
   const [userEmail] = useState('samuel.janik@voucherify.io')
+  const [customerData, setCustomerData] = useState({
+    name: 'Loading...',
+    points: '0',
+    loyaltyCode: '',
+    email: userEmail
+  })
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const fetchCustomerData = async () => {
+      try {
+        const response = await fetch('/api/customer-data', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email: userEmail }),
+        })
+
+        if (response.ok) {
+          const data = await response.json()
+          setCustomerData(data)
+        }
+      } catch (error) {
+        console.error('Error fetching customer data:', error)
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    fetchCustomerData()
+  }, [userEmail])
 
   return (
     <>
@@ -34,7 +64,9 @@ export function RewardsScreen() {
               <span className="absolute inset-0 flex items-center justify-center text-2xl font-bold text-red-600">Mi</span>
               <span className="absolute inset-0 flex items-center justify-center translate-x-4 text-2xl font-bold text-yellow-500">M</span>
             </div>
-            <span className="text-lg font-semibold text-gray-900">14,574 puntos</span>
+            <span className="text-lg font-semibold text-gray-900">
+              {loading ? 'Loading...' : `${parseInt(customerData.points).toLocaleString()} puntos`}
+            </span>
           </div>
           <ChevronRight className="h-5 w-5 text-gray-400" />
         </button>
@@ -98,7 +130,13 @@ export function RewardsScreen() {
         </div>
       </div>
 
-      {showQRModal && <QRCodeModal email={userEmail} onClose={() => setShowQRModal(false)} />}
+      {showQRModal && (
+        <QRCodeModal 
+          email={userEmail} 
+          customerData={customerData}
+          onClose={() => setShowQRModal(false)} 
+        />
+      )}
     </>
   )
 }
