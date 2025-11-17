@@ -8,7 +8,7 @@ const MOCK_QR_CODE = 'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Sc
 
 export function RewardsScreen() {
   const [showQRModal, setShowQRModal] = useState(false)
-  const [userEmail] = useState('demo@mcdonalds.com')
+  const [userEmail] = useState('samuel.janik@voucherify.io')
 
   return (
     <>
