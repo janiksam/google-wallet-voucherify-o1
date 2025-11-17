@@ -4,15 +4,42 @@ import jwt from 'jsonwebtoken'
 const envClientEmail = process.env.GOOGLE_APPLICATION_CLIENT_EMAIL
 const envPrivateKeyRaw = process.env.GOOGLE_APPLICATION_PRIVATE_KEY
 
-const envPrivateKey = envPrivateKeyRaw 
-  ? envPrivateKeyRaw
-      .replace(/\\n/g, '\n')  // Replace literal \n with actual newlines
-      .replace(/\\r/g, '')     // Remove any \r
-      .split('\n')             // Split into lines
-      .map(line => line.trim()) // Trim each line
-      .join('\n')              // Rejoin with real newlines
-      .trim()
-  : undefined
+function formatPrivateKey(rawKey: string | undefined): string | undefined {
+  if (!rawKey) return undefined
+  
+  // First, replace escaped newlines with actual newlines
+  let formatted = rawKey.replace(/\\n/g, '\n')
+  
+  // Remove any carriage returns
+  formatted = formatted.replace(/\\r/g, '')
+  
+  // If the key doesn't have proper newlines, try to add them
+  if (!formatted.includes('\n')) {
+    // Key might be one long string - need to reconstruct it
+    formatted = formatted
+      .replace('-----BEGIN PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----\n')
+      .replace('-----END PRIVATE KEY-----', '\n-----END PRIVATE KEY-----')
+  }
+  
+  // Clean up any extra whitespace but preserve the structure
+  const lines = formatted.split('\n').map(line => line.trim()).filter(line => line.length > 0)
+  formatted = lines.join('\n')
+  
+  // Ensure it starts and ends correctly
+  if (!formatted.startsWith('-----BEGIN')) {
+    console.error('[v0] Private key does not start with -----BEGIN')
+    return undefined
+  }
+  
+  if (!formatted.endsWith('-----')) {
+    console.error('[v0] Private key does not end with -----')
+    return undefined
+  }
+  
+  return formatted
+}
+
+const envPrivateKey = formatPrivateKey(envPrivateKeyRaw)
 
 const issuerId = process.env.ISSUER_ID
 const loyaltyClassId = process.env.GOOGLE_WALLET_LOYALTY_CARD_CLASS_ID
@@ -22,6 +49,7 @@ console.log('[v0] Environment check:', {
   hasClientEmail: !!envClientEmail,
   hasPrivateKey: !!envPrivateKey,
   privateKeyLength: envPrivateKeyRaw?.length,
+  privateKeyFormattedLength: envPrivateKey?.length,
   privateKeyStartsCorrectly: envPrivateKey?.startsWith('-----BEGIN'),
   privateKeyEndsCorrectly: envPrivateKey?.endsWith('-----'),
   hasIssuerId: !!issuerId,
@@ -194,7 +222,12 @@ export async function POST(req: NextRequest) {
       endsWithDashes: envPrivateKey.endsWith('-----'),
       lineCount: envPrivateKey.split('\n').length,
       firstLine: envPrivateKey.split('\n')[0],
-      lastLine: envPrivateKey.split('\n').slice(-1)[0]
+      lastLine: envPrivateKey.split('\n').slice(-1)[0],
+      // Show first 100 and last 100 chars for debugging
+      keyPreview: {
+        start: envPrivateKey.substring(0, 100),
+        end: envPrivateKey.substring(envPrivateKey.length - 100)
+      }
     })
     
     if (!envPrivateKey.includes('-----BEGIN') || !envPrivateKey.includes('-----END')) {
@@ -202,21 +235,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ 
         error: 'Invalid private key format',
         details: 'Private key must contain -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- markers',
-        hint: 'Ensure the environment variable contains the complete key including header and footer'
+        hint: 'In Vercel environment variables, paste the complete private key from your Google Service Account JSON file'
       }, { status: 500 })
     }
     
     let token: string
     try {
       token = jwt.sign(claims, envPrivateKey, { algorithm: 'RS256' })
-      console.log('[v0] JWT token signed successfully')
+      console.log('[v0] JWT token signed successfully, length:', token.length)
     } catch (jwtError: any) {
       console.error('[v0] JWT signing error:', jwtError.message)
-      console.error('[v0] JWT error stack:', jwtError.stack)
+      console.error('[v0] JWT error details:', {
+        errorName: jwtError.name,
+        errorMessage: jwtError.message,
+        keyLength: envPrivateKey.length,
+        keyLines: envPrivateKey.split('\n').length,
+        // Show what the key looks like (safe preview)
+        keyStructure: envPrivateKey.split('\n').map((line, i) => 
+          i === 0 || i === envPrivateKey.split('\n').length - 1 
+            ? line 
+            : `Line ${i + 1}: ${line.length} chars`
+        )
+      })
       return NextResponse.json({ 
         error: 'Failed to sign JWT token',
         details: jwtError.message,
-        hint: 'The private key format is invalid. In Vercel, make sure to paste the entire private key including BEGIN/END lines. Newlines will be automatically handled.'
+        hint: 'Private key format issue. Copy the private_key value directly from your Google Service Account JSON file (including quotes), then paste into Vercel environment variables.'
       }, { status: 500 })
     }
 
