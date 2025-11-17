@@ -100,26 +100,28 @@ async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
 }
 
 export async function POST(req: NextRequest) {
-  console.log('[v0] ===== Webhook received =====')
+  console.log('[v0] ===== Webhook POST received =====')
+  console.log('[v0] Method:', req.method)
+  console.log('[v0] URL:', req.url)
   console.log('[v0] Headers:', Object.fromEntries(req.headers.entries()))
   
   try {
     const rawBody = await req.text()
     console.log('[v0] Raw body length:', rawBody.length)
-    console.log('[v0] Raw body preview:', rawBody.substring(0, 200))
+    console.log('[v0] Raw body preview:', rawBody.substring(0, 500))
     
-    // Verify signature
-    if (!verifyVoucherifySignature(req, rawBody)) {
+    const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE === 'true'
+    if (!skipSignature && !verifyVoucherifySignature(req, rawBody)) {
       console.error('[v0] Invalid webhook signature')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
     
-    console.log('[v0] Signature verified successfully')
+    console.log('[v0] Signature verified (or skipped)')
 
-    // Quick acknowledgment
     const payload = JSON.parse(rawBody)
     console.log('[v0] Parsed payload keys:', Object.keys(payload))
-    console.log('[v0] Payload data:', JSON.stringify(payload, null, 2))
+    console.log('[v0] Payload type:', payload.type)
+    console.log('[v0] Full payload:', JSON.stringify(payload, null, 2))
 
     // Process async
     ;(async () => {
@@ -140,7 +142,7 @@ export async function POST(req: NextRequest) {
         console.log('[v0] Extracted data:', { customerEmail, newPoints })
 
         if (!customerEmail || newPoints == null) {
-          console.warn('[v0] Webhook missing required fields', { customerEmail, newPoints, payload })
+          console.warn('[v0] Webhook missing required fields', { customerEmail, newPoints })
           return
         }
 
@@ -154,9 +156,19 @@ export async function POST(req: NextRequest) {
       }
     })()
 
-    return NextResponse.json({ status: 'ok', received: true })
+    return NextResponse.json({ received: true }, { status: 200 })
   } catch (error: any) {
     console.error('[v0] Webhook error:', error?.message, error?.stack)
-    return NextResponse.json({ error: 'Webhook processing failed', details: error?.message }, { status: 500 })
+    return NextResponse.json({ error: error?.message || 'Unknown error' }, { status: 500 })
   }
+}
+
+export async function GET(req: NextRequest) {
+  console.log('[v0] ===== Webhook GET received (health check) =====')
+  console.log('[v0] URL:', req.url)
+  return NextResponse.json({ 
+    status: 'ok', 
+    message: 'Voucherify webhook endpoint is ready',
+    timestamp: new Date().toISOString()
+  }, { status: 200 })
 }
