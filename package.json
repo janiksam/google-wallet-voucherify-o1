@@ -45,7 +45,7 @@
     "crypto": "latest",
     "date-fns": "4.1.0",
     "embla-carousel-react": "8.5.1",
-    "google-auth-library": "latest",
+    "google-auth-library": "10.5.0",
     "input-otp": "1.4.1",
     "jsonwebtoken": "latest",
     "lucide-react": "^0.454.0",

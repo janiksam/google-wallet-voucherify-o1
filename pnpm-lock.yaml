@@ -117,7 +117,7 @@ importers:
         specifier: 8.5.1
         version: 8.5.1(react@19.2.0)
       google-auth-library:
-        specifier: latest
+        specifier: 10.5.0
         version: 10.5.0
       input-otp:
         specifier: 1.4.1
