@@ -1,0 +1,19 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/voucherify-webhook",
+      "destination": "/api/voucherify-webhook"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/api/voucherify-webhook",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        }
+      ]
+    }
+  ]
+}
