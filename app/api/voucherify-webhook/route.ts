@@ -22,29 +22,45 @@ async function getAccessToken() {
     throw new Error('Missing Google credentials')
   }
 
-  try {
-    const auth = new GoogleAuth({
-      credentials: {
-        client_email: envClientEmail,
-        private_key: envPrivateKey,
-      },
-      scopes: [scopes],
-    })
+  const maxRetries = 3
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      console.log(`[v0] OAuth attempt ${attempt}/${maxRetries}`)
+      
+      const auth = new GoogleAuth({
+        credentials: {
+          client_email: envClientEmail,
+          private_key: envPrivateKey,
+        },
+        scopes: [scopes],
+      })
 
-    const client = await auth.getClient()
-    const accessToken = await client.getAccessToken()
-    
-    if (!accessToken.token) {
-      throw new Error('Failed to get access token from GoogleAuth')
+      const client = await auth.getClient()
+      const accessToken = await client.getAccessToken()
+      
+      if (!accessToken.token) {
+        throw new Error('Failed to get access token from GoogleAuth')
+      }
+      
+      console.log('[v0] Access token received successfully')
+      return accessToken.token
+    } catch (err: any) {
+      console.error(`[v0] OAuth attempt ${attempt} failed:`, err.message)
+      
+      if (attempt === maxRetries) {
+        console.error('[v0] All OAuth attempts exhausted')
+        console.error('[v0] Full error:', err)
+        throw new Error(`GoogleAuth error after ${maxRetries} attempts: ${err.message}`)
+      }
+      
+      // Wait before retrying (exponential backoff)
+      const delayMs = 1000 * Math.pow(2, attempt - 1)
+      console.log(`[v0] Waiting ${delayMs}ms before retry...`)
+      await new Promise(resolve => setTimeout(resolve, delayMs))
     }
-    
-    console.log('[v0] Access token received successfully via google-auth-library')
-    return accessToken.token
-  } catch (err: any) {
-    console.error('[v0] GoogleAuth failed:', err.message)
-    console.error('[v0] Error details:', err)
-    throw new Error(`GoogleAuth error: ${err.message}`)
   }
+  
+  throw new Error('OAuth token fetch failed')
 }
 
 function verifyVoucherifySignature(req: NextRequest, rawBody: string): boolean {
