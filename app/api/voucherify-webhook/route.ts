@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import jwt from 'jsonwebtoken'
+import { GoogleAuth } from 'google-auth-library'
 
 const envClientEmail = process.env.GOOGLE_APPLICATION_CLIENT_EMAIL
 const envPrivateKeyRaw = process.env.GOOGLE_APPLICATION_PRIVATE_KEY
@@ -11,7 +12,7 @@ const baseUrl = process.env.GOOGLE_WALLET_API_URL || 'https://walletobjects.goog
 const scopes = process.env.GOOGLE_WALLET_API_SCOPES || 'https://www.googleapis.com/auth/wallet_object.issuer'
 
 async function getAccessToken() {
-  console.log('[v0] Getting Google OAuth access token...')
+  console.log('[v0] Getting Google OAuth access token via google-auth-library...')
   
   if (!envClientEmail || !envPrivateKey) {
     console.error('[v0] Missing Google credentials:', {
@@ -21,51 +22,29 @@ async function getAccessToken() {
     throw new Error('Missing Google credentials')
   }
 
-  const now = Math.floor(Date.now() / 1000)
-  const claims = {
-    iss: envClientEmail,
-    scope: scopes,
-    aud: 'https://oauth2.googleapis.com/token',
-    iat: now,
-    exp: now + 3600
-  }
-
-  console.log('[v0] JWT claims:', { iss: envClientEmail, scope: scopes })
-
-  let token
   try {
-    token = jwt.sign(claims, envPrivateKey, { algorithm: 'RS256' })
-    console.log('[v0] JWT signed successfully')
-  } catch (err: any) {
-    console.error('[v0] JWT signing failed:', err.message)
-    throw err
-  }
-
-  console.log('[v0] Fetching OAuth token from Google...')
-  
-  let response
-  try {
-    response = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${token}`
+    const auth = new GoogleAuth({
+      credentials: {
+        client_email: envClientEmail,
+        private_key: envPrivateKey,
+      },
+      scopes: [scopes],
     })
-    console.log('[v0] OAuth fetch completed, status:', response.status)
+
+    const client = await auth.getClient()
+    const accessToken = await client.getAccessToken()
+    
+    if (!accessToken.token) {
+      throw new Error('Failed to get access token from GoogleAuth')
+    }
+    
+    console.log('[v0] Access token received successfully via google-auth-library')
+    return accessToken.token
   } catch (err: any) {
-    console.error('[v0] OAuth fetch failed:', err.message)
+    console.error('[v0] GoogleAuth failed:', err.message)
     console.error('[v0] Error details:', err)
-    throw new Error(`OAuth fetch network error: ${err.message}`)
+    throw new Error(`GoogleAuth error: ${err.message}`)
   }
-
-  if (!response.ok) {
-    const errorText = await response.text()
-    console.error('[v0] OAuth token request failed:', response.status, errorText)
-    throw new Error(`Failed to get access token: ${response.statusText}`)
-  }
-
-  const data = await response.json()
-  console.log('[v0] Access token received successfully')
-  return data.access_token
 }
 
 function verifyVoucherifySignature(req: NextRequest, rawBody: string): boolean {
