@@ -40,54 +40,45 @@ async function getAccessToken() {
   return data.access_token
 }
 
-function verifyVoucherifySignature(req: NextRequest, rawBody: string) {
+function verifyVoucherifySignature(req: NextRequest, rawBody: string): boolean {
   const secret = process.env.VOUCHERIFY_WEBHOOK_SECRET
   
-  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE !== 'false'
-  if (skipSignature || !secret) {
-    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE not set to false, or no secret)')
+  // Check if signature verification should be skipped
+  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE === 'true'
+  if (skipSignature) {
+    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE=true)')
     return true
   }
   
-  const sigHeader = (
-    req.headers.get('x-voucherify-signature') || 
-    req.headers.get('x-voucherify-signature-sha256') ||
-    req.headers.get('x-webhook-signature') ||
-    ''
-  ).toString()
+  if (!secret) {
+    console.warn('[v0] No VOUCHERIFY_WEBHOOK_SECRET configured, verification disabled')
+    return true
+  }
   
-  console.log('[v0] All webhook headers:', Object.fromEntries(req.headers.entries()))
-  console.log('[v0] Webhook signature header:', sigHeader ? `present (${sigHeader.substring(0, 20)}...)` : 'missing')
+  // Get signature from header (Voucherify uses x-voucherify-signature)
+  const receivedSignature = req.headers.get('x-voucherify-signature')
   
-  if (!sigHeader) {
-    console.warn('[v0] No signature header found')
+  console.log('[v0] Signature verification:')
+  console.log('[v0] - Header present:', !!receivedSignature)
+  console.log('[v0] - Secret configured:', !!secret)
+  
+  if (!receivedSignature) {
+    console.error('[v0] Missing x-voucherify-signature header')
+    console.log('[v0] Available headers:', Object.fromEntries(req.headers.entries()))
     return false
   }
   
-  const hmac = crypto.createHmac('sha256', secret).update(rawBody).digest('hex')
-  console.log('[v0] Computed HMAC:', hmac.substring(0, 20) + '...')
-  console.log('[v0] Received signature:', sigHeader.substring(0, 20) + '...')
-  console.log('[v0] Lengths - computed:', hmac.length, 'received:', sigHeader.length)
+  // Verify signature using HMAC-SHA256 (exactly as per Voucherify docs)
+  const computedSignature = crypto
+    .createHmac('sha256', secret)
+    .update(rawBody)
+    .digest('hex')
   
-  if (hmac === sigHeader) {
-    console.log('[v0] Signature verified (string match)')
-    return true
-  }
+  console.log('[v0] - Computed signature:', computedSignature.substring(0, 20) + '...')
+  console.log('[v0] - Received signature:', receivedSignature.substring(0, 20) + '...')
+  console.log('[v0] - Signatures match:', computedSignature === receivedSignature)
   
-  // Try timing-safe comparison only if lengths match
-  if (hmac.length === sigHeader.length) {
-    try {
-      const isValid = crypto.timingSafeEqual(Buffer.from(hmac), Buffer.from(sigHeader))
-      console.log('[v0] Signature verified (timing-safe):', isValid)
-      return isValid
-    } catch (e) {
-      console.error('[v0] Signature comparison failed:', e)
-      return false
-    }
-  }
-  
-  console.warn('[v0] Signature mismatch')
-  return false
+  return computedSignature === receivedSignature
 }
 
 function makeObjectIdFromEmail(email: string) {
@@ -128,65 +119,77 @@ async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
 
 export async function POST(req: NextRequest) {
   console.log('[v0] ===== Webhook POST received =====')
-  console.log('[v0] Method:', req.method)
   console.log('[v0] URL:', req.url)
-  console.log('[v0] Headers:', Object.fromEntries(req.headers.entries()))
+  console.log('[v0] Content-Type:', req.headers.get('content-type'))
   
   try {
+    // Read raw body for signature verification
     const rawBody = await req.text()
     console.log('[v0] Raw body length:', rawBody.length)
-    console.log('[v0] Raw body preview:', rawBody.substring(0, 500))
+    console.log('[v0] Raw body (first 200 chars):', rawBody.substring(0, 200))
     
-    const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE !== 'false'
-    if (!skipSignature && !verifyVoucherifySignature(req, rawBody)) {
-      console.error('[v0] Invalid webhook signature')
+    // Verify signature
+    if (!verifyVoucherifySignature(req, rawBody)) {
+      console.error('[v0] Signature verification failed - returning 401')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
     
-    console.log('[v0] Signature verified (or skipped)')
+    console.log('[v0] Signature verified successfully')
 
+    // Parse payload
     const payload = JSON.parse(rawBody)
-    console.log('[v0] Parsed payload keys:', Object.keys(payload))
-    console.log('[v0] Payload type:', payload.type)
-    console.log('[v0] Full payload:', JSON.stringify(payload, null, 2))
+    console.log('[v0] Webhook event:', payload.type)
+    console.log('[v0] Payload structure:', {
+      id: payload.id,
+      type: payload.type,
+      created_at: payload.created_at,
+      hasData: !!payload.data
+    })
 
-    // Process async
-    ;(async () => {
+    setImmediate(async () => {
       try {
+        // Extract customer email from various possible locations in payload
         const customerEmail =
           payload.data?.holder?.email ??
           payload.data?.holder?.source_id ??
+          payload.data?.customer?.email ??
+          payload.data?.customer?.source_id ??
           payload.customer?.email ??
           payload.customer?.source_id ??
           ''
 
+        // Extract points balance from various possible locations
         const newPoints =
           payload.data?.transaction?.details?.balance?.balance ??
+          payload.data?.loyalty_card?.balance ??
           payload.data?.voucher?.loyalty_card?.balance ??
           payload.loyalty_card?.balance ??
           null
 
-        console.log('[v0] Extracted data:', { customerEmail, newPoints })
+        console.log('[v0] Extracted from webhook:', { customerEmail, newPoints })
 
         if (!customerEmail || newPoints == null) {
-          console.warn('[v0] Webhook missing required fields', { customerEmail, newPoints })
+          console.warn('[v0] Missing required fields - skipping Google Wallet update')
           return
         }
 
+        // Update Google Wallet pass
         const objectId = makeObjectIdFromEmail(customerEmail)
-        console.log('[v0] Object ID:', objectId)
+        console.log('[v0] Updating Google Wallet object:', objectId)
         
-        await patchGoogleWalletPoints(objectId, newPoints)
-        console.log('[v0] Successfully patched', objectId, 'with points=', newPoints)
+        await patchGoogleWalletPoints(objectId, String(newPoints))
+        console.log('[v0] Successfully updated wallet pass with', newPoints, 'points')
       } catch (err: any) {
-        console.error('[v0] Error processing Voucherify webhook:', err?.message, err?.stack)
+        console.error('[v0] Error processing webhook:', err?.message)
+        console.error('[v0] Stack:', err?.stack)
       }
-    })()
+    })
 
+    // Return 200 immediately (Voucherify requirement)
     return NextResponse.json({ received: true }, { status: 200 })
   } catch (error: any) {
-    console.error('[v0] Webhook error:', error?.message, error?.stack)
-    return NextResponse.json({ error: error?.message || 'Unknown error' }, { status: 500 })
+    console.error('[v0] Webhook processing error:', error?.message)
+    return NextResponse.json({ error: error?.message || 'Internal error' }, { status: 500 })
   }
 }
 
