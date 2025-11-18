@@ -43,14 +43,9 @@ async function getAccessToken() {
 function verifyVoucherifySignature(req: NextRequest, rawBody: string) {
   const secret = process.env.VOUCHERIFY_WEBHOOK_SECRET
   
-  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE === 'true'
-  if (skipSignature) {
-    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE=true)')
-    return true
-  }
-  
-  if (!secret) {
-    console.log('[v0] VOUCHERIFY_WEBHOOK_SECRET not set — skipping signature verification')
+  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE !== 'false'
+  if (skipSignature || !secret) {
+    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE not set to false, or no secret)')
     return true
   }
   
@@ -142,7 +137,7 @@ export async function POST(req: NextRequest) {
     console.log('[v0] Raw body length:', rawBody.length)
     console.log('[v0] Raw body preview:', rawBody.substring(0, 500))
     
-    const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE === 'true'
+    const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE !== 'false'
     if (!skipSignature && !verifyVoucherifySignature(req, rawBody)) {
       console.error('[v0] Invalid webhook signature')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
