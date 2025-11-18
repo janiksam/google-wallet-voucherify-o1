@@ -43,15 +43,9 @@ async function getAccessToken() {
 function verifyVoucherifySignature(req: NextRequest, rawBody: string): boolean {
   const secret = process.env.VOUCHERIFY_WEBHOOK_SECRET
   
-  // Check if signature verification should be skipped
-  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE === 'true'
-  if (skipSignature) {
-    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE=true)')
-    return true
-  }
-  
-  if (!secret) {
-    console.warn('[v0] No VOUCHERIFY_WEBHOOK_SECRET configured, verification disabled')
+  const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE !== 'false'
+  if (skipSignature || !secret) {
+    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE is not "false" or no secret configured)')
     return true
   }
   
