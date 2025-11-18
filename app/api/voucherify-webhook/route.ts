@@ -11,7 +11,13 @@ const baseUrl = process.env.GOOGLE_WALLET_API_URL || 'https://walletobjects.goog
 const scopes = process.env.GOOGLE_WALLET_API_SCOPES || 'https://www.googleapis.com/auth/wallet_object.issuer'
 
 async function getAccessToken() {
+  console.log('[v0] Getting Google OAuth access token...')
+  
   if (!envClientEmail || !envPrivateKey) {
+    console.error('[v0] Missing Google credentials:', {
+      hasEmail: !!envClientEmail,
+      hasPrivateKey: !!envPrivateKey
+    })
     throw new Error('Missing Google credentials')
   }
 
@@ -24,19 +30,41 @@ async function getAccessToken() {
     exp: now + 3600
   }
 
-  const token = jwt.sign(claims, envPrivateKey, { algorithm: 'RS256' })
+  console.log('[v0] JWT claims:', { iss: envClientEmail, scope: scopes })
 
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${token}`
-  })
+  let token
+  try {
+    token = jwt.sign(claims, envPrivateKey, { algorithm: 'RS256' })
+    console.log('[v0] JWT signed successfully')
+  } catch (err: any) {
+    console.error('[v0] JWT signing failed:', err.message)
+    throw err
+  }
+
+  console.log('[v0] Fetching OAuth token from Google...')
+  
+  let response
+  try {
+    response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${token}`
+    })
+    console.log('[v0] OAuth fetch completed, status:', response.status)
+  } catch (err: any) {
+    console.error('[v0] OAuth fetch failed:', err.message)
+    console.error('[v0] Error details:', err)
+    throw new Error(`OAuth fetch network error: ${err.message}`)
+  }
 
   if (!response.ok) {
+    const errorText = await response.text()
+    console.error('[v0] OAuth token request failed:', response.status, errorText)
     throw new Error(`Failed to get access token: ${response.statusText}`)
   }
 
   const data = await response.json()
+  console.log('[v0] Access token received successfully')
   return data.access_token
 }
 
@@ -82,7 +110,18 @@ function makeObjectIdFromEmail(email: string) {
 }
 
 async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
-  const accessToken = await getAccessToken()
+  console.log('[v0] Starting Google Wallet patch...')
+  console.log('[v0] Object ID:', objectId)
+  console.log('[v0] New points:', newPoints)
+  
+  let accessToken
+  try {
+    accessToken = await getAccessToken()
+  } catch (err: any) {
+    console.error('[v0] Failed to get access token for patch:', err.message)
+    throw err
+  }
+  
   const url = `${baseUrl}/genericObject/${encodeURIComponent(objectId)}?updateMask=textModulesData`
   const payload = {
     id: objectId,
@@ -91,16 +130,25 @@ async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
     ]
   }
   
-  console.log('[v0] Patching Google Wallet object:', objectId, 'with points:', newPoints)
+  console.log('[v0] Patching URL:', url)
+  console.log('[v0] Payload:', JSON.stringify(payload))
   
-  const response = await fetch(url, {
-    method: 'PATCH',
-    headers: {
-      'Authorization': `Bearer ${accessToken}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(payload)
-  })
+  let response
+  try {
+    response = await fetch(url, {
+      method: 'PATCH',
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    })
+    console.log('[v0] Patch fetch completed, status:', response.status)
+  } catch (err: any) {
+    console.error('[v0] Patch fetch failed:', err.message)
+    console.error('[v0] Error cause:', err.cause)
+    throw new Error(`Google Wallet patch network error: ${err.message}`)
+  }
 
   if (!response.ok) {
     const errorText = await response.text()
@@ -108,7 +156,9 @@ async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
     throw new Error(`Failed to patch wallet object: ${response.statusText}`)
   }
 
-  return response.json()
+  const result = await response.json()
+  console.log('[v0] Patch successful')
+  return result
 }
 
 export async function POST(req: NextRequest) {
