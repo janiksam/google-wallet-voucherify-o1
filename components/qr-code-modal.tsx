@@ -82,9 +82,8 @@ export function QRCodeModal({ onClose, email = 'demo@example.com', customerData 
   }
 
   const formatLoyaltyCode = (code: string) => {
-    if (!code) return 'U16 81 89' // Fallback
-    // Split into groups for better readability
-    return code.replace(/(.{2})/g, '$1 ').trim().toUpperCase()
+    if (!code) return 'U168189' // Fallback
+    return code.toUpperCase()
   }
 
   return (
