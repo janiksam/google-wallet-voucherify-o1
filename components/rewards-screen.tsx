@@ -6,7 +6,8 @@ import { QRCodeModal } from '@/components/qr-code-modal'
 
 export function RewardsScreen() {
   const [showQRModal, setShowQRModal] = useState(false)
-  const [userEmail] = useState('samuel.janik@voucherify.io')
+  const [userEmail, setUserEmail] = useState('samuel.janik@voucherify.io')
+  const [emailInput, setEmailInput] = useState('samuel.janik@voucherify.io')
   const [customerData, setCustomerData] = useState({
     name: 'Loading...',
     points: '0',
@@ -17,6 +18,7 @@ export function RewardsScreen() {
 
   useEffect(() => {
     const fetchCustomerData = async () => {
+      setLoading(true)
       try {
         const response = await fetch('/api/customer-data', {
           method: 'POST',
@@ -40,6 +42,13 @@ export function RewardsScreen() {
     fetchCustomerData()
   }, [userEmail])
 
+  const handleEmailSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (emailInput.trim()) {
+      setUserEmail(emailInput.trim())
+    }
+  }
+
   return (
     <>
       <div className="min-h-full bg-white px-6 py-4">
@@ -53,6 +62,25 @@ export function RewardsScreen() {
             <SlidersHorizontal className="h-5 w-5 text-gray-600" />
           </button>
         </div>
+
+        {/* Email input field */}
+        <form onSubmit={handleEmailSubmit} className="mb-4">
+          <div className="flex gap-2">
+            <input
+              type="email"
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              placeholder="Enter customer email"
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm focus:border-yellow-500 focus:outline-none focus:ring-2 focus:ring-yellow-500/20"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-yellow-500 px-6 py-2 text-sm font-semibold text-gray-900 hover:bg-yellow-400 active:bg-yellow-600"
+            >
+              Load
+            </button>
+          </div>
+        </form>
 
         {/* Points card */}
         <button 
