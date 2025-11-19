@@ -100,7 +100,7 @@ export function QRCodeModal({ onClose, email = 'demo@example.com', customerData 
           </div>
 
           <div className="rounded-2xl bg-yellow-400/50 p-6">
-            <div className="mb-4 text-center text-5xl font-bold tracking-wider text-gray-900">
+            <div className="mb-4 text-center text-4xl font-bold tracking-tight text-gray-900 break-all">
               {customerData?.loyaltyCode ? formatLoyaltyCode(customerData.loyaltyCode) : 'Loading...'}
             </div>
             <div className="h-px bg-gray-800/20" />
