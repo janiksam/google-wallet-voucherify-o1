@@ -1,101 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
-import jwt from 'jsonwebtoken'
 import { GoogleAuth } from 'google-auth-library'
 
-const envClientEmail = process.env.GOOGLE_APPLICATION_CLIENT_EMAIL
-const envPrivateKeyRaw = process.env.GOOGLE_APPLICATION_PRIVATE_KEY
-const envPrivateKey = envPrivateKeyRaw ? envPrivateKeyRaw.replace(/\\n/g, '\n').trim() : undefined
+let credentials: any
+try {
+  const gac = process.env.GOOGLE_APPLICATION_CREDENTIALS
+  if (gac && gac.trim().startsWith('{')) {
+    // Environment variable contains JSON string
+    credentials = JSON.parse(gac)
+  } else {
+    // Build credentials object from individual env vars
+    credentials = {
+      client_email: process.env.GOOGLE_APPLICATION_CLIENT_EMAIL,
+      private_key: process.env.GOOGLE_APPLICATION_PRIVATE_KEY,
+      type: 'service_account'
+    }
+  }
+} catch (err: any) {
+  console.error('[v0] Failed to load Google credentials:', err.message)
+}
 
 const issuerId = process.env.ISSUER_ID
 const baseUrl = process.env.GOOGLE_WALLET_API_URL || 'https://walletobjects.googleapis.com/walletobjects/v1'
 const scopes = process.env.GOOGLE_WALLET_API_SCOPES || 'https://www.googleapis.com/auth/wallet_object.issuer'
 
-async function getAccessToken() {
-  console.log('[v0] Getting Google OAuth access token via google-auth-library...')
-  
-  if (!envClientEmail || !envPrivateKey) {
-    console.error('[v0] Missing Google credentials:', {
-      hasEmail: !!envClientEmail,
-      hasPrivateKey: !!envPrivateKey
-    })
-    throw new Error('Missing Google credentials')
-  }
-
-  const maxRetries = 3
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      console.log(`[v0] OAuth attempt ${attempt}/${maxRetries}`)
-      
-      const auth = new GoogleAuth({
-        credentials: {
-          client_email: envClientEmail,
-          private_key: envPrivateKey,
-        },
-        scopes: [scopes],
-      })
-
-      const client = await auth.getClient()
-      const accessToken = await client.getAccessToken()
-      
-      if (!accessToken.token) {
-        throw new Error('Failed to get access token from GoogleAuth')
-      }
-      
-      console.log('[v0] Access token received successfully')
-      return accessToken.token
-    } catch (err: any) {
-      console.error(`[v0] OAuth attempt ${attempt} failed:`, err.message)
-      
-      if (attempt === maxRetries) {
-        console.error('[v0] All OAuth attempts exhausted')
-        console.error('[v0] Full error:', err)
-        throw new Error(`GoogleAuth error after ${maxRetries} attempts: ${err.message}`)
-      }
-      
-      // Wait before retrying (exponential backoff)
-      const delayMs = 1000 * Math.pow(2, attempt - 1)
-      console.log(`[v0] Waiting ${delayMs}ms before retry...`)
-      await new Promise(resolve => setTimeout(resolve, delayMs))
-    }
-  }
-  
-  throw new Error('OAuth token fetch failed')
-}
+const httpClient = new GoogleAuth({
+  credentials: credentials,
+  scopes: [scopes]
+})
 
 function verifyVoucherifySignature(req: NextRequest, rawBody: string): boolean {
   const secret = process.env.VOUCHERIFY_WEBHOOK_SECRET
   
   const skipSignature = process.env.SKIP_WEBHOOK_SIGNATURE !== 'false'
   if (skipSignature || !secret) {
-    console.log('[v0] Skipping signature verification (SKIP_WEBHOOK_SIGNATURE is not "false" or no secret configured)')
+    console.log('[v0] Skipping signature verification')
     return true
   }
   
-  // Get signature from header (Voucherify uses x-voucherify-signature)
   const receivedSignature = req.headers.get('x-voucherify-signature')
-  
-  console.log('[v0] Signature verification:')
-  console.log('[v0] - Header present:', !!receivedSignature)
-  console.log('[v0] - Secret configured:', !!secret)
   
   if (!receivedSignature) {
     console.error('[v0] Missing x-voucherify-signature header')
-    console.log('[v0] Available headers:', Object.fromEntries(req.headers.entries()))
     return false
   }
   
-  // Verify signature using HMAC-SHA256 (exactly as per Voucherify docs)
   const computedSignature = crypto
     .createHmac('sha256', secret)
     .update(rawBody)
     .digest('hex')
   
-  console.log('[v0] - Computed signature:', computedSignature.substring(0, 20) + '...')
-  console.log('[v0] - Received signature:', receivedSignature.substring(0, 20) + '...')
-  console.log('[v0] - Signatures match:', computedSignature === receivedSignature)
-  
-  return computedSignature === receivedSignature
+  try {
+    return crypto.timingSafeEqual(Buffer.from(computedSignature), Buffer.from(receivedSignature))
+  } catch (e) {
+    return false
+  }
 }
 
 function makeObjectIdFromEmail(email: string) {
@@ -105,17 +64,7 @@ function makeObjectIdFromEmail(email: string) {
 }
 
 async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
-  console.log('[v0] Starting Google Wallet patch...')
-  console.log('[v0] Object ID:', objectId)
-  console.log('[v0] New points:', newPoints)
-  
-  let accessToken
-  try {
-    accessToken = await getAccessToken()
-  } catch (err: any) {
-    console.error('[v0] Failed to get access token for patch:', err.message)
-    throw err
-  }
+  console.log('[v0] Patching Google Wallet object:', objectId, 'with points:', newPoints)
   
   const url = `${baseUrl}/genericObject/${encodeURIComponent(objectId)}?updateMask=textModulesData`
   const payload = {
@@ -125,119 +74,78 @@ async function patchGoogleWalletPoints(objectId: string, newPoints: string) {
     ]
   }
   
-  console.log('[v0] Patching URL:', url)
-  console.log('[v0] Payload:', JSON.stringify(payload))
-  
-  let response
   try {
-    response = await fetch(url, {
+    const response = await httpClient.request({
+      url,
       method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
+      data: payload
     })
-    console.log('[v0] Patch fetch completed, status:', response.status)
+    console.log('[v0] Patch successful:', response.status)
+    return response.data
   } catch (err: any) {
-    console.error('[v0] Patch fetch failed:', err.message)
-    console.error('[v0] Error cause:', err.cause)
-    throw new Error(`Google Wallet patch network error: ${err.message}`)
+    console.error('[v0] Patch failed:', err.message)
+    if (err.response) {
+      console.error('[v0] Response status:', err.response.status)
+      console.error('[v0] Response data:', err.response.data)
+    }
+    throw err
   }
-
-  if (!response.ok) {
-    const errorText = await response.text()
-    console.error('[v0] Google Wallet PATCH failed:', response.status, errorText)
-    throw new Error(`Failed to patch wallet object: ${response.statusText}`)
-  }
-
-  const result = await response.json()
-  console.log('[v0] Patch successful')
-  return result
 }
 
 export async function POST(req: NextRequest) {
-  console.log('[v0] ===== Webhook POST received =====')
-  console.log('[v0] URL:', req.url)
-  console.log('[v0] Content-Type:', req.headers.get('content-type'))
+  console.log('[v0] Webhook received')
   
   try {
-    // Read raw body for signature verification
     const rawBody = await req.text()
-    console.log('[v0] Raw body length:', rawBody.length)
-    console.log('[v0] Raw body (first 200 chars):', rawBody.substring(0, 200))
     
-    // Verify signature
     if (!verifyVoucherifySignature(req, rawBody)) {
-      console.error('[v0] Signature verification failed - returning 401')
+      console.error('[v0] Invalid signature')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
-    
-    console.log('[v0] Signature verified successfully')
 
-    // Parse payload
     const payload = JSON.parse(rawBody)
-    console.log('[v0] Webhook event:', payload.type)
-    console.log('[v0] Payload structure:', {
-      id: payload.id,
-      type: payload.type,
-      created_at: payload.created_at,
-      hasData: !!payload.data
-    })
-
+    
+    // Process async
     setImmediate(async () => {
       try {
-        // Extract customer email from various possible locations in payload
         const customerEmail =
           payload.data?.holder?.email ??
           payload.data?.holder?.source_id ??
           payload.data?.customer?.email ??
           payload.data?.customer?.source_id ??
-          payload.customer?.email ??
-          payload.customer?.source_id ??
           ''
 
-        // Extract points balance from various possible locations
         const newPoints =
           payload.data?.transaction?.details?.balance?.balance ??
           payload.data?.loyalty_card?.balance ??
           payload.data?.voucher?.loyalty_card?.balance ??
-          payload.loyalty_card?.balance ??
           null
 
-        console.log('[v0] Extracted from webhook:', { customerEmail, newPoints })
+        console.log('[v0] Extracted:', { customerEmail, newPoints })
 
         if (!customerEmail || newPoints == null) {
-          console.warn('[v0] Missing required fields - skipping Google Wallet update')
+          console.warn('[v0] Missing required fields')
           return
         }
 
-        // Update Google Wallet pass
         const objectId = makeObjectIdFromEmail(customerEmail)
-        console.log('[v0] Updating Google Wallet object:', objectId)
-        
         await patchGoogleWalletPoints(objectId, String(newPoints))
-        console.log('[v0] Successfully updated wallet pass with', newPoints, 'points')
+        console.log(`[v0] Successfully patched ${objectId} with ${newPoints} points`)
       } catch (err: any) {
-        console.error('[v0] Error processing webhook:', err?.message)
-        console.error('[v0] Stack:', err?.stack)
+        console.error('[v0] Error processing webhook:', err.message)
       }
     })
 
-    // Return 200 immediately (Voucherify requirement)
     return NextResponse.json({ received: true }, { status: 200 })
   } catch (error: any) {
-    console.error('[v0] Webhook processing error:', error?.message)
-    return NextResponse.json({ error: error?.message || 'Internal error' }, { status: 500 })
+    console.error('[v0] Webhook error:', error.message)
+    return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
 
 export async function GET(req: NextRequest) {
-  console.log('[v0] ===== Webhook GET received (health check) =====')
-  console.log('[v0] URL:', req.url)
   return NextResponse.json({ 
-    status: 'ok', 
-    message: 'Voucherify webhook endpoint is ready',
+    status: 'ok',
     timestamp: new Date().toISOString()
   }, { status: 200 })
 }
