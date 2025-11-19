@@ -128,20 +128,30 @@ export function QRCodeModal({ onClose, email = 'demo@example.com', customerData 
           <button
             onClick={handleAddToWallet}
             disabled={loading}
-            className="w-full rounded-2xl bg-white py-4 text-center text-base font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="w-full rounded-full bg-[#1a1a1a] hover:bg-[#2d2d2d] py-3.5 px-6 text-center flex items-center justify-center gap-3 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? (
               <>
-                <div className="h-5 w-5 animate-spin rounded-full border-2 border-gray-900 border-t-transparent" />
-                <span>Creando pase...</span>
+                <div className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                <span className="text-white font-medium text-base">Creando pase...</span>
               </>
             ) : (
               <>
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M21.8 8.1h-2.9V6c0-1.1-.9-2-2-2H5.1c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h11.8c1.1 0 2-.9 2-2v-2.1h2.9c1.1 0 2-.9 2-2v-3.8c0-1.1-.9-2-2-2zm-4.9 9.9H5.1V6h11.8v12z"/>
-                  <path d="M17.9 10.1v3.8h-1v-3.8h1z"/>
+                <svg className="h-8 w-8" viewBox="0 0 48 48" fill="none">
+                  <rect width="48" height="48" rx="12" fill="url(#wallet-gradient)"/>
+                  <path d="M38 20V16c0-2.2-1.8-4-4-4H14c-2.2 0-4 1.8-4 4v16c0 2.2 1.8 4 4 4h20c2.2 0 4-1.8 4-4v-4" stroke="white" strokeWidth="2" strokeLinecap="round"/>
+                  <circle cx="32" cy="24" r="2" fill="white"/>
+                  <defs>
+                    <linearGradient id="wallet-gradient" x1="0" y1="0" x2="48" y2="48">
+                      <stop offset="0%" stopColor="#FDB913"/>
+                      <stop offset="25%" stopColor="#F37021"/>
+                      <stop offset="50%" stopColor="#E03C31"/>
+                      <stop offset="75%" stopColor="#963D97"/>
+                      <stop offset="100%" stopColor="#009CDF"/>
+                    </linearGradient>
+                  </defs>
                 </svg>
-                <span>Agregar a Google Wallet</span>
+                <span className="text-white font-medium text-base">Add to Google Wallet</span>
               </>
             )}
           </button>
