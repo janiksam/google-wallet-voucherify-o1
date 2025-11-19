@@ -10,11 +10,22 @@ try {
     credentials = JSON.parse(gac)
   } else {
     // Build credentials object from individual env vars
+    const privateKey = process.env.GOOGLE_APPLICATION_PRIVATE_KEY || ''
+    
+    // Only replace \\n if it exists as escaped string, otherwise use as-is
+    const formattedPrivateKey = privateKey.includes('\\n') 
+      ? privateKey.replace(/\\n/g, '\n')
+      : privateKey
+    
     credentials = {
       client_email: process.env.GOOGLE_APPLICATION_CLIENT_EMAIL,
-      private_key: process.env.GOOGLE_APPLICATION_PRIVATE_KEY,
+      private_key: formattedPrivateKey,
       type: 'service_account'
     }
+    
+    console.log('[v0] Loaded credentials from env vars')
+    console.log('[v0] Client email:', credentials.client_email)
+    console.log('[v0] Private key starts with:', formattedPrivateKey.substring(0, 30))
   }
 } catch (err: any) {
   console.error('[v0] Failed to load Google credentials:', err.message)
