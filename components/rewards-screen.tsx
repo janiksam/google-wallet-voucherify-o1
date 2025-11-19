@@ -4,10 +4,14 @@ import { useState, useEffect } from 'react'
 import { ChevronRight, SlidersHorizontal } from 'lucide-react'
 import { QRCodeModal } from '@/components/qr-code-modal'
 
-export function RewardsScreen() {
+interface RewardsScreenProps {
+  defaultEmail: string
+}
+
+export function RewardsScreen({ defaultEmail }: RewardsScreenProps) {
   const [showQRModal, setShowQRModal] = useState(false)
-  const [userEmail, setUserEmail] = useState('samuel.janik@voucherify.io')
-  const [emailInput, setEmailInput] = useState('samuel.janik@voucherify.io')
+  const [userEmail, setUserEmail] = useState(defaultEmail)
+  const [emailInput, setEmailInput] = useState(defaultEmail)
   const [customerData, setCustomerData] = useState({
     name: 'Loading...',
     points: '0',
